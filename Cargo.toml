@@ -1,0 +1,23 @@
+[package]
+name = "single_track_train_junction"
+version = "0.1.0"
+edition = "2021"
+publish = false
+default-run = "single_track_train_junction"
+description = "Junction types as a library, a sample main, and a Quint Connect driver."
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "single_track_train_junction"
+path = "src/app/main.rs"
+
+[[bin]]
+name = "driver"
+path = "src/app/driver.rs"
+
+[dependencies]
+anyhow = "1"
+quint-connect = "0.1.2"
+serde = { version = "1", features = ["derive"] }
