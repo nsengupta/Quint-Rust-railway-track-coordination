@@ -374,11 +374,13 @@ module SingleTrackTrainJunction {
     and speeding_train_holds_nothing
 
   // Every fair run reaches a state in which every train is SPEEDING.
-  // Weak fairness: a step that stays enabled is eventually taken. Without it,
-  // a run may stutter forever while a train is still eligible to move.
+  // Strong fairness of advance(t): if that train is enabled infinitely often,
+  // it moves infinitely often. With four trains, this also rules out a run
+  // that stutters while some train stays able to move.
   temporal eventually_all_trains_are_speeding =
-    step.weakFair((train_is_in_state, resource_occupancy, destination))
-      implies eventually(all_trains_are_speeding)
+    trains.forall(t =>
+      advance(t).strongFair((train_is_in_state, resource_occupancy, destination))
+    ) implies eventually(all_trains_are_speeding)
 
   // Some other train has declared the source of t as its destination.
   def another_train_going_to_its_source(t: Train): bool =
@@ -409,11 +411,18 @@ module SingleTrackTrainJunction {
     }
   }
 
-action choose_a_train = any {
-  choose_a_approaching_train,
-  choose_a_siding_train,
-  choose_a_bypassing_train,
-  choose_a_crossing_train,
+// Move this train: whichever of the four actions accepts it runs.
+action advance(t: Train): bool = any {
+  choose_a_approaching_train(t),
+  choose_a_siding_train(t),
+  choose_a_bypassing_train(t),
+  choose_a_crossing_train(t),
+}
+
+// One train is chosen, then advanced.
+action choose_a_train = all {
+  nondet t = oneOf(trains)
+  advance(t)
 }
 
   // Disabled arms and the frozen destination share these. discard assigns every
@@ -434,22 +443,21 @@ action choose_a_train = any {
         destination' = destination,
      }
 
-  // Draft, from the notes that were on this action:
-  //   choose t nondeterministically from the trains currently approaching
-  //   extract its source and destination
-  //   if t's principal track is occupied, discard t
-  //   if any other train's destination is t's source, t goes to its siding
-  //   otherwise the movement completes in this transition:
-  //     a crossing path arrives at IS_SPEEDING
-  //     a bypass path arrives at IS_IN_BYPASS, holding that bypass
-  // Discarding t is the filter before oneOf: an occupied principal is not a candidate.
-  // The siding case takes t's own siding. t's destination is not changed.
-  action choose_a_approaching_train = all {
-    val available = approaching_trains.filter(t =>
-      resource_occupancy.get(Track(principal_track(source(t)))) == None
-    )
-    nondet t = oneOf(available)
+  // t is passed in. A train that is not approaching, or whose source principal
+  // is occupied, is discarded. That is the same candidate set oneOf used to draw
+  // from. If any other train's destination is t's source, t goes to its own
+  // siding. Otherwise the movement completes in this transition:
+  //   a crossing path arrives at IS_SPEEDING
+  //   a bypass path arrives at IS_IN_BYPASS, holding that bypass
+  // t's destination is not changed.
+  action choose_a_approaching_train(t: Train): bool = all {
     val origin = source(t)
+    val eligible =
+      approaching_trains.contains(t)
+      and (resource_occupancy.get(Track(principal_track(origin))) == None)
+    if (not(eligible))
+      discard
+    else
     match destination.get(t) {
       | UNDECLARED => discard
       | GoingTo(dest) =>
@@ -484,11 +492,14 @@ action choose_a_train = any {
     }
   }
 
-  // From the siding, t either enters CROSSING or a bypass attached to its
-  // principal. Any other case discards t. Leaving the siding frees it.
-  action choose_a_siding_train = all {
-    nondet t = oneOf(siding_trains)
+  // t is passed in. A train that is not in a siding is discarded. From the
+  // siding, t either enters CROSSING or a bypass attached to its principal.
+  // Any other case discards t. Leaving the siding frees it.
+  action choose_a_siding_train(t: Train): bool = all {
     val origin = source(t)
+    if (not(siding_trains.contains(t)))
+      discard
+    else
     val trackId = principal_track(origin)
     val track = Track(trackId)
     val attached = bypasses_attached_to(trackId)
@@ -531,12 +542,14 @@ action choose_a_train = any {
       | UNDECLARED => false
     }
 
-  // From a bypass, t reaches SPEEDING when its destination principal is free.
-  // SPEEDING releases every resource: the bypass is freed, and the destination
-  // track is not held afterwards. An occupied destination track discards t.
-  action choose_a_bypassing_train = all {
-    val available = bypassing_trains.filter(t => destination_track_is_free(t))
-    nondet t = oneOf(available)
+  // t is passed in. A train that is not in a bypass, or whose destination
+  // principal is occupied, is discarded. That is the same candidate set oneOf
+  // used to draw from. SPEEDING releases every resource: the bypass is freed,
+  // and the destination track is not held afterwards.
+  action choose_a_bypassing_train(t: Train): bool = all {
+    if (not(bypassing_trains.contains(t)) or not(destination_track_is_free(t)))
+      discard
+    else
     match destination.get(t) {
       | UNDECLARED => discard
       | GoingTo(_) =>
@@ -551,15 +564,18 @@ action choose_a_train = any {
     }
   }
 
-  // A train in CROSSING has already taken its crossing movement. Reaching
-  // SPEEDING releases the principal and CROSSING it still holds.
-  action choose_a_crossing_train = all {
-    nondet t = oneOf(crossing_trains)
+  // t is passed in. A train that is not in CROSSING is discarded. A train in
+  // CROSSING has already taken its crossing movement. Reaching SPEEDING
+  // releases the principal and CROSSING it still holds.
+  action choose_a_crossing_train(t: Train): bool = all {
     val track = Track(principal_track(source(t)))
-    grant(
-      train_is_in_state.set(t, IS_SPEEDING),
-      resource_occupancy.set(track, None).set(CROSSING, None)
-    )
+    if (not(crossing_trains.contains(t)))
+      discard
+    else
+      grant(
+        train_is_in_state.set(t, IS_SPEEDING),
+        resource_occupancy.set(track, None).set(CROSSING, None)
+      )
   }
 
   // One coordination step: whichever of the four choices is enabled.

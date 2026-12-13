@@ -31,8 +31,8 @@ impl Junction {
         }
     }
 
-    /// Quint `choose_a_approaching_train`. `t` is the `nondet` pick from the
-    /// approaching trains whose source principal is free.
+    /// Quint `choose_a_approaching_train(t)`. `t` is passed in. A train that is
+    /// not approaching, or whose source principal is occupied, is discarded.
     ///
     /// A train whose source is another train's destination takes its own siding.
     /// Otherwise a corner path takes its bypass, and a through path becomes
@@ -84,8 +84,8 @@ impl Junction {
         }
     }
 
-    /// Quint `choose_a_siding_train`. `t` is the `nondet` pick from the trains
-    /// in a siding. A through route takes the source principal and `CROSSING`.
+    /// Quint `choose_a_siding_train(t)`. `t` is passed in. A train that is not
+    /// in a siding is discarded. A through route takes the source principal and `CROSSING`.
     /// A corner route takes the bypass attached to that principal. The siding
     /// is freed either way.
     pub fn choose_a_siding_train(self, t: Train) -> Result<Self, ActionDisabled> {
@@ -139,9 +139,9 @@ impl Junction {
         }
     }
 
-    /// Quint `choose_a_bypassing_train`. `t` is the `nondet` pick from the
-    /// trains in a bypass whose destination principal is free. The bypass is
-    /// released and the train becomes `IS_SPEEDING`.
+    /// Quint `choose_a_bypassing_train(t)`. `t` is passed in. A train that is
+    /// not in a bypass, or whose destination principal is occupied, is
+    /// discarded. The bypass is released and the train becomes `IS_SPEEDING`.
     pub fn choose_a_bypassing_train(self, t: Train) -> Result<Self, ActionDisabled> {
         if !self.available_bypassing(t) {
             return self.discard();
@@ -161,9 +161,9 @@ impl Junction {
         }
     }
 
-    /// Quint `choose_a_crossing_train`. `t` is the `nondet` pick from the
-    /// trains in `CROSSING`. The source principal and `CROSSING` are released
-    /// and the train becomes `IS_SPEEDING`.
+    /// Quint `choose_a_crossing_train(t)`. `t` is passed in. A train that is
+    /// not in `CROSSING` is discarded. The source principal and `CROSSING` are
+    /// released and the train becomes `IS_SPEEDING`.
     pub fn choose_a_crossing_train(self, t: Train) -> Result<Self, ActionDisabled> {
         if !self.in_crossing(t) {
             return self.discard();
@@ -177,8 +177,8 @@ impl Junction {
         Ok(self.grant(next_state, next_occupancy))
     }
 
-    /// Approaching trains whose source principal is free. Quint filters this
-    /// set before `oneOf`; the action body does not repeat the check.
+    /// Approaching trains whose source principal is free. The Quint action
+    /// discards `t` when this is false.
     fn available_approaching(self, t: Train) -> bool {
         matches!(self.train_is_in_state.get(t), TrainState::IS_APPROACHING)
             && self
