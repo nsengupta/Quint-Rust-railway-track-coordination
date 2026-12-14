@@ -1,9 +1,9 @@
 # Railway Junction Coordination Protocol
 
-**Status:** Draft for Railway Technician review\
+**Status:** Draft for Railway Technician review
 **Purpose:** Plain-language statement of the railway's physical
 constraints, operating assumptions, and required coordination
-behaviour.\
+behaviour.
 **Audience:** Railway operations / requirements review.
 
 This document describes what the railway coordination system is required

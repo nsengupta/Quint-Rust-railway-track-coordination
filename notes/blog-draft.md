@@ -27,3 +27,11 @@ In Quint, `oneOf` is the model's nondeterminism. TLC explores every enabled choi
 A Rust round-robin is one concrete policy that meets that assumption for a single run. It does not explore the model. A finite Rust run cannot prove the temporal property. TLC is the check that a strongly fair scheduler makes every train reach `IS_SPEEDING`.
 
 The current `main` does not run the model. It builds one initial state and prints paths.
+
+## Supplementary: one verbose replay
+
+`notes/replay-verbose-1.md` is the level-1 listing from:
+
+    QUINT_VERBOSE=1 cargo test --bin driver replay_specification -- --nocapture
+
+Ten traces, seed `0xb8d4a72f`, up to 20 steps. The run passed. Each step shows the recorded action, the picks, and the next state. The first state of some traces is named `step` while its picks are the four destinations.
