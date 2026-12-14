@@ -31,6 +31,14 @@ impl Junction {
         }
     }
 
+    /// Quint `advance(t)`. The first of the four actions that accepts `t` is the move.
+    pub fn advance(self, t: Train) -> Result<Self, ActionDisabled> {
+        self.choose_a_approaching_train(t)
+            .or_else(|_| self.choose_a_siding_train(t))
+            .or_else(|_| self.choose_a_bypassing_train(t))
+            .or_else(|_| self.choose_a_crossing_train(t))
+    }
+
     /// Quint `choose_a_approaching_train(t)`. `t` is passed in. A train that is
     /// not approaching, or whose source principal is occupied, is discarded.
     ///
