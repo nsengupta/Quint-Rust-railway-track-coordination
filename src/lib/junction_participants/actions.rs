@@ -43,8 +43,8 @@ impl Junction {
     /// not approaching, or whose source principal is occupied, is discarded.
     ///
     /// A train whose source is another train's destination takes its own siding.
-    /// Otherwise a corner path takes its bypass, and a through path becomes
-    /// `IS_SPEEDING` without occupying `CROSSING`.
+    /// Otherwise a corner path takes its bypass. A through path enters
+    /// `IS_CROSSING` and holds its source principal and `CROSSING`.
     pub fn choose_a_approaching_train(self, t: Train) -> Result<Self, ActionDisabled> {
         if !self.available_approaching(t) {
             return self.discard();
@@ -84,9 +84,13 @@ impl Junction {
                     {
                         return self.discard();
                     }
+                    let track = RailResource::Track(principal_track(source(t)));
                     let mut next_state = self.train_is_in_state;
-                    next_state.set(t, TrainState::IS_SPEEDING);
-                    Ok(self.grant(next_state, self.resource_occupancy))
+                    next_state.set(t, TrainState::IS_CROSSING);
+                    let mut next_occupancy = self.resource_occupancy;
+                    next_occupancy.set(track, MaybeOccupiedBy::Some(t));
+                    next_occupancy.set(RailResource::CROSSING, MaybeOccupiedBy::Some(t));
+                    Ok(self.grant(next_state, next_occupancy))
                 }
             }
         }
@@ -323,7 +327,7 @@ mod tests {
     }
 
     #[test]
-    fn through_path_speeds_without_holding_crossing() {
+    fn through_path_enters_crossing_and_holds_it() {
         let junction = through_case();
         let next = junction
             .choose_a_approaching_train(Train::TrainN)
@@ -331,9 +335,89 @@ mod tests {
         assert_eq!(next.destination, junction.destination);
         assert_eq!(
             next.train_is_in_state.get(Train::TrainN),
+            TrainState::IS_CROSSING
+        );
+        assert_eq!(
+            next.resource_occupancy
+                .get(RailResource::Track(TrackId::N_TRACK)),
+            MaybeOccupiedBy::Some(Train::TrainN)
+        );
+        assert_eq!(
+            next.resource_occupancy.get(RailResource::CROSSING),
+            MaybeOccupiedBy::Some(Train::TrainN)
+        );
+    }
+
+    #[test]
+    fn a_second_through_train_waits_until_the_crossing_is_released() {
+        let junction = going(Direction::W, Direction::N, Direction::W, Direction::N);
+        let held = junction
+            .choose_a_approaching_train(Train::TrainS)
+            .expect("crossing is free");
+        refused(held, held.choose_a_approaching_train(Train::TrainE));
+        let released = held
+            .choose_a_crossing_train(Train::TrainS)
+            .expect("S is on the crossing");
+        assert_eq!(
+            released.train_is_in_state.get(Train::TrainS),
             TrainState::IS_SPEEDING
         );
-        assert_eq!(next.resource_occupancy, Occupancy::INITIAL);
+        assert_eq!(
+            released.resource_occupancy.get(RailResource::CROSSING),
+            MaybeOccupiedBy::None
+        );
+        let next = released
+            .choose_a_approaching_train(Train::TrainE)
+            .expect("crossing is free again");
+        assert_eq!(
+            next.train_is_in_state.get(Train::TrainE),
+            TrainState::IS_CROSSING
+        );
+        assert_eq!(
+            next.resource_occupancy.get(RailResource::CROSSING),
+            MaybeOccupiedBy::Some(Train::TrainE)
+        );
+    }
+
+    #[test]
+    fn invariants_hold_while_one_through_train_occupies_the_crossing() {
+        let start = going(Direction::W, Direction::N, Direction::W, Direction::N);
+        assert!(start.coordination_invariant());
+        let held = start
+            .choose_a_approaching_train(Train::TrainS)
+            .expect("crossing is free");
+        assert!(held.coordination_invariant());
+        assert_eq!(
+            held.train_is_in_state.get(Train::TrainS),
+            TrainState::IS_CROSSING
+        );
+        assert_eq!(
+            held.resource_occupancy.get(RailResource::CROSSING),
+            MaybeOccupiedBy::Some(Train::TrainS)
+        );
+        let waiting = held.choose_a_approaching_train(Train::TrainE);
+        assert!(waiting.is_err());
+        assert!(held.coordination_invariant());
+        let released = held
+            .choose_a_crossing_train(Train::TrainS)
+            .expect("S leaves the crossing");
+        assert!(released.coordination_invariant());
+        assert_eq!(
+            released.resource_occupancy.get(RailResource::CROSSING),
+            MaybeOccupiedBy::None
+        );
+        let next = released
+            .choose_a_approaching_train(Train::TrainE)
+            .expect("crossing is free again");
+        assert!(next.coordination_invariant());
+        assert_eq!(
+            next.train_is_in_state.get(Train::TrainE),
+            TrainState::IS_CROSSING
+        );
+        assert_eq!(
+            next.resource_occupancy.get(RailResource::CROSSING),
+            MaybeOccupiedBy::Some(Train::TrainE)
+        );
     }
 
     #[test]

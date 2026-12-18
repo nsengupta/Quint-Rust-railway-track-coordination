@@ -14,7 +14,7 @@ mod junction_trace;
 
 use anyhow::bail;
 use junction_trace::{JunctionTrace, WireDirection, WireTrain};
-use quint_connect::{Driver, Result, State, Step, switch};
+use quint_connect::{switch, Driver, Result, State, Step};
 use single_track_train_junction::{
     ActionDisabled, Destination, Destinations, Direction, IllegalDestination, Junction, Train,
 };
@@ -76,7 +76,11 @@ impl CoordinationDriver {
 
 #[allow(dead_code)]
 fn illegal(error: IllegalDestination) -> anyhow::Error {
-    anyhow::anyhow!("illegal destination for {:?}: {:?}", error.train, error.destination)
+    anyhow::anyhow!(
+        "illegal destination for {:?}: {:?}",
+        error.train,
+        error.destination
+    )
 }
 
 #[allow(dead_code)]

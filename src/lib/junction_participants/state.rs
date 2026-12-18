@@ -1,6 +1,8 @@
-use super::path::{path_for, paths_contend, resources_of, MaybePath, Path};
-use super::resource::{BypassId, MaybeOccupiedBy, RailResource, SidingId, TrackId};
-use super::train::{destination_is_legal, own_siding, source, Destination, Train};
+use super::path::{path_for, path_uses_crossing, paths_contend, resources_of, MaybePath, Path};
+use super::resource::{
+    principal_track, BypassId, MaybeOccupiedBy, RailResource, SidingId, TrackId,
+};
+use super::train::{destination_is_legal, own_siding, source, Destination, Train, TRAINS};
 
 /// Where a train is. There is no MOVING state: a wait on a principal is forbidden,
 /// and one route can cover two distinct intervals.
@@ -215,7 +217,85 @@ impl Junction {
             _ => false,
         }
     }
+
+    /// Quint `resources_held_by(t)`.
+    pub fn resources_held_by(self, t: Train) -> Vec<RailResource> {
+        RESOURCES
+            .into_iter()
+            .filter(|resource| self.resource_occupancy.get(*resource) == MaybeOccupiedBy::Some(t))
+            .collect()
+    }
+
+    /// Quint `trains_occupy_only_their_routes`.
+    pub fn trains_occupy_only_their_routes(self) -> bool {
+        TRAINS.iter().all(|&t| match self.chosen_path(t) {
+            MaybePath::NoPath => self.resources_held_by(t).is_empty(),
+            MaybePath::SomePath(p) => {
+                let allowed = self.resources_allowed(t);
+                self.resources_held_by(t)
+                    .iter()
+                    .all(|resource| allowed.contains(resource))
+                    && (path_uses_crossing(p)
+                        || self.resource_occupancy.get(RailResource::CROSSING)
+                            != MaybeOccupiedBy::Some(t))
+            }
+        })
+    }
+
+    /// Quint `sidings_are_each_trains_own`.
+    pub fn sidings_are_each_trains_own(self) -> bool {
+        TRAINS.iter().all(|&t| match self.train_is_in_state.get(t) {
+            TrainState::IS_IN_SIDING(siding) => siding == own_siding(t),
+            _ => true,
+        })
+    }
+
+    /// Quint `crossing_train_holds_principal_and_crossing`.
+    /// A train in `IS_CROSSING` is the occupant of its source principal and of `CROSSING`.
+    pub fn crossing_train_holds_principal_and_crossing(self) -> bool {
+        TRAINS.iter().all(|&t| match self.train_is_in_state.get(t) {
+            TrainState::IS_CROSSING => {
+                let track = RailResource::Track(principal_track(source(t)));
+                self.resource_occupancy.get(track) == MaybeOccupiedBy::Some(t)
+                    && self.resource_occupancy.get(RailResource::CROSSING)
+                        == MaybeOccupiedBy::Some(t)
+            }
+            _ => true,
+        })
+    }
+
+    /// Quint `speeding_train_holds_nothing`.
+    pub fn speeding_train_holds_nothing(self) -> bool {
+        TRAINS.iter().all(|&t| match self.train_is_in_state.get(t) {
+            TrainState::IS_SPEEDING => self.resources_held_by(t).is_empty(),
+            _ => true,
+        })
+    }
+
+    /// Quint `coordination_invariant`.
+    pub fn coordination_invariant(self) -> bool {
+        self.trains_occupy_only_their_routes()
+            && self.sidings_are_each_trains_own()
+            && self.crossing_train_holds_principal_and_crossing()
+            && self.speeding_train_holds_nothing()
+    }
 }
+
+const RESOURCES: [RailResource; 13] = [
+    RailResource::Track(TrackId::N_TRACK),
+    RailResource::Track(TrackId::E_TRACK),
+    RailResource::Track(TrackId::S_TRACK),
+    RailResource::Track(TrackId::W_TRACK),
+    RailResource::Bypass(BypassId::N_E),
+    RailResource::Bypass(BypassId::N_W),
+    RailResource::Bypass(BypassId::S_E),
+    RailResource::Bypass(BypassId::S_W),
+    RailResource::Siding(SidingId::N_SIDING),
+    RailResource::Siding(SidingId::E_SIDING),
+    RailResource::Siding(SidingId::S_SIDING),
+    RailResource::Siding(SidingId::W_SIDING),
+    RailResource::CROSSING,
+];
 
 #[cfg(test)]
 mod tests {

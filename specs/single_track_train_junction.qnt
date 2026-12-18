@@ -447,7 +447,7 @@ action choose_a_train = all {
   // is occupied, is discarded. That is the same candidate set oneOf used to draw
   // from. If any other train's destination is t's source, t goes to its own
   // siding. Otherwise the movement completes in this transition:
-  //   a crossing path arrives at IS_SPEEDING
+  //   a crossing path enters IS_CROSSING, holding its source principal and CROSSING
   //   a bypass path arrives at IS_IN_BYPASS, holding that bypass
   // t's destination is not changed.
   action choose_a_approaching_train(t: Train): bool = all {
@@ -485,7 +485,12 @@ action choose_a_train = all {
                     | NoBypass =>
                         all {
                           resource_occupancy.get(CROSSING) == None,
-                          grant(train_is_in_state.set(t, IS_SPEEDING), resource_occupancy),
+                          grant(
+                            train_is_in_state.set(t, IS_CROSSING),
+                            resource_occupancy
+                              .set(Track(principal_track(origin)), Some(t))
+                              .set(CROSSING, Some(t))
+                          ),
                         }
                   }
           }

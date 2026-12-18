@@ -1,10 +1,20 @@
 //! Runs one Rust scheduling policy. The junction never prints.
 //! `execute` hands the finished run to the function it is given.
+//! The runner then writes one display-board line for each real state.
+
+use std::io::{self, Write};
+use std::os::unix::net::UnixStream;
+use std::path::Path;
+use std::thread;
+use std::time::Duration;
 
 use single_track_train_junction::{
-    legal_destinations, source, Destination, Destinations, Junction, RoundRobin, RunTrace,
-    ScheduledJunction, Train, TrainState, TRAINS,
+    display_reports, legal_destinations, source, Destination, Destinations, Junction, RoundRobin,
+    RunTrace, ScheduledJunction, Train, TrainState, DISPLAY_SOCKET, TRAINS,
 };
+
+/// Pause between reports so the board can show each state before the next line.
+const DISPLAY_GAP: Duration = Duration::from_millis(250);
 
 const STEP_LIMIT: usize = 32;
 
@@ -16,7 +26,10 @@ fn main() {
             std::process::exit(2);
         }
     };
-    execute(options, print_run);
+    execute(options, |view| {
+        print_run(view);
+        publish_display(view);
+    });
 }
 
 struct Options {
@@ -30,7 +43,7 @@ struct RunView {
     trace: RunTrace,
 }
 
-fn execute(options: Options, emit: fn(&RunView)) {
+fn execute(options: Options, mut emit: impl FnMut(&RunView)) {
     let destinations = destinations_from_seed(options.seed);
     let junction = Junction::initial(destinations).expect("each drawn destination is legal");
     let mut scheduled = ScheduledJunction::new(junction, RoundRobin::new());
@@ -46,13 +59,35 @@ fn print_run(view: &RunView) {
     println!("{}", render(view));
 }
 
+fn publish_display(view: &RunView) {
+    let lines = display_reports(&view.trace);
+    if let Err(err) = write_reports(Path::new(DISPLAY_SOCKET), &lines, DISPLAY_GAP) {
+        eprintln!("display board is not listening on {DISPLAY_SOCKET} ({err})");
+    }
+}
+
+fn write_reports(path: &Path, lines: &[String], gap: Duration) -> io::Result<()> {
+    let mut stream = UnixStream::connect(path)?;
+    for (index, line) in lines.iter().enumerate() {
+        if index > 0 && !gap.is_zero() {
+            thread::sleep(gap);
+        }
+        writeln!(stream, "{line}")?;
+        stream.flush()?;
+    }
+    Ok(())
+}
+
 fn render(view: &RunView) -> String {
     let mut text = format!("scheduler: {}\nseed: {}\n", view.scheduler, view.seed);
     for (index, train) in TRAINS.into_iter().enumerate() {
         let Destination::GoingTo(destination) = view.trace.destinations.get(train) else {
             continue;
         };
-        text.push_str(&format!("{train:?}  {:?} -> {destination:?}\n", source(train)));
+        text.push_str(&format!(
+            "{train:?}  {:?} -> {destination:?}\n",
+            source(train)
+        ));
         text.push_str(&format!("{:?} -> ", source(train)));
         for (frame_index, frame) in view.trace.frames.iter().enumerate() {
             if frame_index > 0 {
@@ -116,7 +151,9 @@ impl Options {
         while let Some(arg) = args.next() {
             match arg.as_str() {
                 "--scheduler" => {
-                    let name = args.next().ok_or_else(|| usage("--scheduler needs a name"))?;
+                    let name = args
+                        .next()
+                        .ok_or_else(|| usage("--scheduler needs a name"))?;
                     if !name.eq_ignore_ascii_case("round-robin") {
                         return Err(usage(&format!("unknown scheduler {name}")));
                     }
@@ -134,9 +171,7 @@ impl Options {
             }
         }
         if !scheduler || seed.is_none() {
-            return Err(usage(
-                "a scheduler name and a seed are both required",
-            ));
+            return Err(usage("a scheduler name and a seed are both required"));
         }
         Ok(Self {
             seed: seed.expect("checked above"),
@@ -174,6 +209,47 @@ mod tests {
         ])
         .expect("arguments parse");
         execute(options, assert_speeding);
+    }
+
+    #[test]
+    fn the_runner_writes_one_line_per_state_change() {
+        use std::io::BufRead;
+        use std::os::unix::net::UnixListener;
+
+        let path = Path::new("tmp").join(format!(
+            "quint-junction-display-runner-{}.sock",
+            std::process::id()
+        ));
+        std::fs::create_dir_all("tmp").expect("pwd/tmp");
+        let _ = std::fs::remove_file(&path);
+        let listener = UnixListener::bind(&path).expect("a display socket");
+        let options = Options::from_env([
+            "--scheduler".to_string(),
+            "round-robin".to_string(),
+            "--seed".to_string(),
+            "1".to_string(),
+        ])
+        .expect("arguments parse");
+        let mut expected = Vec::new();
+        execute(options, |view| {
+            expected = display_reports(&view.trace);
+        });
+        assert!(expected.len() > TRAINS.len());
+        assert!(expected.iter().any(|line| line.contains("APPROACHING")));
+        assert!(expected.iter().any(|line| line.ends_with("SPEEDING")));
+
+        let bound = path.clone();
+        let sending = expected.clone();
+        thread::spawn(move || {
+            write_reports(&bound, &sending, Duration::ZERO).expect("the board accepts the lines");
+        });
+        let (stream, _) = listener.accept().expect("the runner connects");
+        let got: Vec<String> = std::io::BufReader::new(stream)
+            .lines()
+            .collect::<Result<_, _>>()
+            .expect("each report is a line");
+        assert_eq!(got, expected);
+        let _ = std::fs::remove_file(&path);
     }
 
     fn assert_speeding(view: &RunView) {

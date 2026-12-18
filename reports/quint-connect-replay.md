@@ -2,7 +2,7 @@
 
 Stored after `cargo test --bin driver replay_specification -- --nocapture` on 8 Dec 2026.
 
-The test is [`src/app/connect_replay.rs`](../src/app/connect_replay.rs). It uses the driver in [`src/app/driver.rs`](../src/app/driver.rs) and compares each step with [`src/app/junction_trace.rs`](../src/app/junction_trace.rs). The specification was not edited. The junction transitions were not edited.
+The test is [`src/bin/driver/connect_replay.rs`](../src/bin/driver/connect_replay.rs). It uses the driver in [`src/bin/driver/main.rs`](../src/bin/driver/main.rs) and compares each step with [`src/bin/driver/junction_trace.rs`](../src/bin/driver/junction_trace.rs). The specification was not edited. The junction transitions were not edited.
 
 Command recorded by Quint Connect:
 

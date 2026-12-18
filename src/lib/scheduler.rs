@@ -211,7 +211,7 @@ mod tests {
                 Moved(TrainS),
                 [
                     IS_IN_SIDING(SidingId::N_SIDING),
-                    speeding,
+                    IS_CROSSING,
                     approaching,
                     approaching,
                 ],
@@ -220,7 +220,7 @@ mod tests {
                 Moved(TrainE),
                 [
                     IS_IN_SIDING(SidingId::N_SIDING),
-                    speeding,
+                    IS_CROSSING,
                     IS_IN_SIDING(SidingId::E_SIDING),
                     approaching,
                 ],
@@ -229,13 +229,22 @@ mod tests {
                 Moved(TrainW),
                 [
                     IS_IN_SIDING(SidingId::N_SIDING),
-                    speeding,
+                    IS_CROSSING,
                     IS_IN_SIDING(SidingId::E_SIDING),
                     IS_IN_SIDING(SidingId::W_SIDING),
                 ],
             ),
             (
                 Moved(TrainN),
+                [
+                    IS_IN_BYPASS(BypassId::N_E),
+                    IS_CROSSING,
+                    IS_IN_SIDING(SidingId::E_SIDING),
+                    IS_IN_SIDING(SidingId::W_SIDING),
+                ],
+            ),
+            (
+                Moved(TrainS),
                 [
                     IS_IN_BYPASS(BypassId::N_E),
                     speeding,
@@ -282,8 +291,23 @@ mod tests {
         for (step, places_after) in trace {
             assert_eq!(run.step(), step);
             assert_eq!(super::places(run.junction()), places_after);
+            assert!(run.junction().coordination_invariant());
         }
         assert!(all_speeding(run.junction()));
+    }
+
+    #[test]
+    fn coordination_invariants_hold_on_every_step_of_a_run() {
+        let mut run = ScheduledJunction::new(started(), RoundRobin::new());
+        assert!(run.junction().coordination_invariant());
+        for _ in 0..32 {
+            if run.step() == ScheduleStep::Idle {
+                break;
+            }
+            assert!(run.junction().coordination_invariant());
+        }
+        assert!(all_speeding(run.junction()));
+        assert!(run.junction().coordination_invariant());
     }
 
     #[test]
@@ -291,7 +315,10 @@ mod tests {
         let mut run = ScheduledJunction::new(started(), RoundRobin::new());
         let trace = run.run_until_idle(32);
         assert_eq!(trace.frames.len(), trace.moves.len() + 1);
-        assert_eq!(trace.frames.last().copied(), Some(super::places(run.junction())));
+        assert_eq!(
+            trace.frames.last().copied(),
+            Some(super::places(run.junction()))
+        );
         assert!(all_speeding(run.junction()));
     }
 
@@ -299,7 +326,9 @@ mod tests {
     fn idle_when_every_train_is_speeding() {
         let mut junction = started();
         for train in TRAINS {
-            junction.train_is_in_state.set(train, TrainState::IS_SPEEDING);
+            junction
+                .train_is_in_state
+                .set(train, TrainState::IS_SPEEDING);
         }
         let mut run = ScheduledJunction::new(junction, RoundRobin::new());
         assert_eq!(run.step(), ScheduleStep::Idle);
