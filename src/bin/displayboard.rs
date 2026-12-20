@@ -16,15 +16,15 @@
 //!
 //! The junction pane is a matrix that fills the pane. North, south, east, and
 //! west are straight runs of the same length that meet at the crossing. Each
-//! siding is a loop beside its own arm, joined to that arm at both ends, and
+//! siding is one cell beside its own arm, one cell in from the tip, and
 //! is drawn in its own colour. Each bypass is two arms of a rectangle around
 //! the crossing, drawn in a third colour. The arms of the cross stay the
 //! track colour, including where they pass through that rectangle.
 //!
 //! A train is drawn on one cell and stays there until the next report names
-//! that train. `APPROACHING` is the cell beside the siding. The next report
-//! either moves the train sideways onto the siding, or ahead onto a bypass or
-//! the crossing. A through train reported `SPEEDING` without a crossing line
+//! that train. `APPROACHING` is the tip of the arm. The next report either
+//! moves the train onto the siding one cell in from that tip, or ahead onto a
+//! bypass or the crossing. A through train reported `SPEEDING` without a crossing line
 //! stands on the crossing for one delay first. The cell it leaves is painted
 //! in that piece's colour again.
 //!
@@ -69,7 +69,7 @@ struct Shown {
 const GRID_WIDTH: u16 = 17;
 const GRID_HEIGHT: u16 = 17;
 const TRACK_LEN: usize = 7;
-const SIDING_LEN: usize = 5;
+const SIDING_LEN: usize = 1;
 const BYPASS_LEN: usize = 5;
 const SEAT_LEN: usize = 3;
 const TRACK_COLOR: Color = Color::DarkGray;
@@ -414,10 +414,10 @@ const RING_FAR: u16 = 11;
 
 fn siding_walk(id: SidingId) -> Vec<(u16, u16)> {
     match id {
-        SidingId::N_SIDING => vec![(9, 1), (10, 1), (10, 2), (10, 3), (9, 3)],
-        SidingId::S_SIDING => vec![(9, 15), (10, 15), (10, 14), (10, 13), (9, 13)],
-        SidingId::E_SIDING => vec![(15, 7), (15, 6), (14, 6), (13, 6), (13, 7)],
-        SidingId::W_SIDING => vec![(1, 7), (1, 6), (2, 6), (3, 6), (3, 7)],
+        SidingId::N_SIDING => vec![(9, 2)],
+        SidingId::S_SIDING => vec![(7, 14)],
+        SidingId::E_SIDING => vec![(14, 9)],
+        SidingId::W_SIDING => vec![(2, 7)],
     }
 }
 
@@ -442,7 +442,8 @@ fn compass_label(direction: Direction) -> (u16, u16) {
 
 /// Letter positions for a comma-separated list beside the label.
 /// North and south keep one blank column after the letter.
-/// East and west use the row above the label.
+/// East uses the row above the label. West uses the row below the label,
+/// so the list does not cover the west siding.
 fn speeding_letter_cell(destination: Direction, index: usize, count: usize) -> (u16, u16) {
     let (x, y) = compass_label(destination);
     let count = count.max(1);
@@ -455,7 +456,8 @@ fn speeding_letter_cell(destination: Direction, index: usize, count: usize) -> (
     };
     let row = match destination {
         Direction::N | Direction::S => y,
-        Direction::E | Direction::W => y.saturating_sub(1),
+        Direction::E => y.saturating_sub(1),
+        Direction::W => y + 1,
     };
     (start + (index * 2) as u16, row)
 }
@@ -1089,6 +1091,11 @@ mod tests {
         assert_ne!(siding[0], approach[1]);
         assert_eq!(
             siding[0].0.abs_diff(approach[0].0) + siding[0].1.abs_diff(approach[0].1),
+            2,
+            "the siding is one cell in from the tip the train approached"
+        );
+        assert_eq!(
+            siding[0].0.abs_diff(approach[1].0) + siding[0].1.abs_diff(approach[1].1),
             1
         );
         assert_eq!(
@@ -1117,7 +1124,8 @@ mod tests {
             siding_walk(SidingId::E_SIDING),
             siding_walk(SidingId::W_SIDING),
         ];
-        assert!(sidings.iter().all(|cells| cells.len() == SIDING_LEN));
+        assert!(sidings.iter().all(|cells| cells.len() == 1));
+        assert_eq!(SIDING_LEN, 1);
         let bypasses = [
             bypass_walk(BypassId::N_E, Direction::N),
             bypass_walk(BypassId::N_W, Direction::N),
@@ -1225,32 +1233,64 @@ mod tests {
             |a: (u16, u16), b: (u16, u16)| -> bool { a.0.abs_diff(b.0) + a.1.abs_diff(b.1) == 1 };
         assert!(touches(
             siding_walk(SidingId::N_SIDING)[0],
+            north_track()[1]
+        ));
+        assert!(!touches(
+            siding_walk(SidingId::N_SIDING)[0],
             north_track()[0]
         ));
         assert!(touches(
+            siding_walk(SidingId::S_SIDING)[0],
+            south_track()[south_track().len() - 2]
+        ));
+        assert!(!touches(
             siding_walk(SidingId::S_SIDING)[0],
             south_track()[south_track().len() - 1]
         ));
         assert!(touches(
             siding_walk(SidingId::E_SIDING)[0],
+            east_track()[east_track().len() - 2]
+        ));
+        assert!(!touches(
+            siding_walk(SidingId::E_SIDING)[0],
             east_track()[east_track().len() - 1]
         ));
-        assert!(touches(siding_walk(SidingId::W_SIDING)[0], west_track()[0]));
-        for (siding, track) in [
-            (siding_walk(SidingId::N_SIDING), north_track()),
-            (siding_walk(SidingId::S_SIDING), south_track()),
-            (siding_walk(SidingId::E_SIDING), east_track()),
-            (siding_walk(SidingId::W_SIDING), west_track()),
+        assert!(touches(siding_walk(SidingId::W_SIDING)[0], west_track()[1]));
+        assert!(!touches(siding_walk(SidingId::W_SIDING)[0], west_track()[0]));
+        assert_eq!(siding_walk(SidingId::N_SIDING), vec![(9, 2)]);
+        assert_eq!(siding_walk(SidingId::S_SIDING), vec![(7, 14)]);
+        assert_eq!(siding_walk(SidingId::E_SIDING), vec![(14, 9)]);
+        assert_eq!(siding_walk(SidingId::W_SIDING), vec![(2, 7)]);
+        for siding in [
+            siding_walk(SidingId::N_SIDING),
+            siding_walk(SidingId::S_SIDING),
+            siding_walk(SidingId::E_SIDING),
+            siding_walk(SidingId::W_SIDING),
         ] {
-            let ends = [*siding.first().unwrap(), *siding.last().unwrap()];
-            assert!(
-                ends.iter()
-                    .all(|end| track.iter().any(|cell| touches(*end, *cell))),
-                "a siding joins its track at both ends"
-            );
-            assert!(
-                closed_loop(&siding, &track),
-                "a siding is a loop beside its track"
+            assert_eq!(siding.len(), 1, "a siding is one cell");
+        }
+        for former in [
+            (9, 1),
+            (10, 1),
+            (10, 2),
+            (10, 3),
+            (9, 3),
+            (9, 15),
+            (10, 15),
+            (10, 14),
+            (1, 7),
+            (1, 6),
+            (15, 7),
+            (15, 6),
+            (9, 14),
+            (2, 9),
+        ] {
+            assert_eq!(
+                ink_at(former.0, former.1).kind,
+                CellKind::Empty,
+                "the old siding loop at {},{} is gone",
+                former.0,
+                former.1
             );
         }
         let mut ring = std::collections::BTreeSet::new();
@@ -1293,51 +1333,6 @@ mod tests {
         assert!(touches(CROSSING, *south_track().first().unwrap()));
         assert!(touches(CROSSING, *west_track().last().unwrap()));
         assert!(touches(CROSSING, *east_track().first().unwrap()));
-    }
-
-    fn closed_loop(siding: &[(u16, u16)], track: &[(u16, u16)]) -> bool {
-        let joints: Vec<(u16, u16)> = track
-            .iter()
-            .copied()
-            .filter(|cell| {
-                siding
-                    .iter()
-                    .any(|side| cell.0.abs_diff(side.0) + cell.1.abs_diff(side.1) == 1)
-            })
-            .collect();
-        if joints.len() != 2 {
-            return false;
-        }
-        let (a, b) = (joints[0], joints[1]);
-        let mut body: Vec<(u16, u16)> = siding.to_vec();
-        if a.0 == b.0 {
-            for y in a.1.min(b.1)..=a.1.max(b.1) {
-                body.push((a.0, y));
-            }
-        } else if a.1 == b.1 {
-            for x in a.0.min(b.0)..=a.0.max(b.0) {
-                body.push((x, a.1));
-            }
-        } else {
-            return false;
-        }
-        let min_x = body.iter().map(|cell| cell.0).min().unwrap();
-        let max_x = body.iter().map(|cell| cell.0).max().unwrap();
-        let min_y = body.iter().map(|cell| cell.1).min().unwrap();
-        let max_y = body.iter().map(|cell| cell.1).max().unwrap();
-        if min_x == max_x || min_y == max_y {
-            return false;
-        }
-        let mut edge = std::collections::BTreeSet::new();
-        for x in min_x..=max_x {
-            edge.insert((x, min_y));
-            edge.insert((x, max_y));
-        }
-        for y in min_y..=max_y {
-            edge.insert((min_x, y));
-            edge.insert((max_x, y));
-        }
-        edge == body.iter().copied().collect()
     }
 
     fn screen(width: u16, height: u16) -> String {
