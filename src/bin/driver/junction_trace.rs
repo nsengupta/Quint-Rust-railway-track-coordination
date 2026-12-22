@@ -1,18 +1,13 @@
 #![allow(non_camel_case_types)] // variant names are the Quint tags
 
-//! The three Quint state variables, in the shape Quint Connect deserializes
-//! from a trace. Built from a `Junction` after each replayed step and compared
-//! with the specification state.
-
 use std::collections::BTreeMap;
 
 use serde::Deserialize;
-use single_track_train_junction::{
+use train_junction::{
     BypassId, Destination, Direction, Junction, MaybeOccupiedBy, RailResource, SidingId, TrackId,
     Train, TrainState, TRAINS,
 };
 
-/// Quint `Direction`. Also the `destN`, `destS`, `destE`, and `destW` picks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
 #[serde(tag = "tag", content = "value")]
 pub(crate) enum WireDirection {
@@ -22,7 +17,6 @@ pub(crate) enum WireDirection {
     W,
 }
 
-/// Quint `Train`. Also the `t` pick on each `choose_*` action.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
 #[serde(tag = "tag", content = "value")]
 pub(crate) enum WireTrain {
@@ -92,7 +86,6 @@ enum WireTrainState {
     IS_SPEEDING,
 }
 
-/// Quint `train_is_in_state`, `resource_occupancy`, and `destination`.
 #[derive(Debug, PartialEq, Eq, Deserialize)]
 pub(crate) struct JunctionTrace {
     train_is_in_state: BTreeMap<WireTrain, WireTrainState>,

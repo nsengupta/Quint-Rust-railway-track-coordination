@@ -1,3 +1,17 @@
+// Copyright 2026 Nirmalya Sengupta
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 use super::direction::Direction;
 use super::train::Train;
 
@@ -19,7 +33,7 @@ pub enum SidingId {
     W_SIDING,
 }
 
-/// One id per physical bypass. `N_E` is the same resource for TrainN→E and TrainE→N.
+/// `N_E` is one resource, shared by N→E and E→N.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[allow(non_camel_case_types)] // names match the Quint BypassID variants
 pub enum BypassId {
@@ -31,7 +45,6 @@ pub enum BypassId {
 
 pub const BYPASS_IDS: [BypassId; 4] = [BypassId::N_E, BypassId::N_W, BypassId::S_E, BypassId::S_W];
 
-/// Exclusive resources. Each key has capacity one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RailResource {
     Track(TrackId),
@@ -47,7 +60,6 @@ pub enum MaybeOccupiedBy {
     None,
 }
 
-/// The two bypasses that meet a principal track.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct BypassPair {
     pub first: BypassId,

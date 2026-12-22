@@ -1,16 +1,18 @@
 [package]
-name = "single_track_train_junction"
+name = "train_junction"
 version = "0.1.0"
 edition = "2021"
 publish = false
-default-run = "single_track_train_junction"
+license = "Apache-2.0"
+authors = ["Nirmalya Sengupta"]
+default-run = "train_junction"
 description = "Junction library, a scheduling runner, a display board, and a Quint Connect driver."
 
 [lib]
 path = "src/lib.rs"
 
 # Binaries are the files in src/bin:
-#   single_track_train_junction  runs one scheduling policy
+#   train_junction               runs one scheduling policy
 #   displayboard                 will draw the junction
 #   driver                       replays Quint traces (src/bin/driver/main.rs)
 

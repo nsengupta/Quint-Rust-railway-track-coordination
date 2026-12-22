@@ -1,41 +1,19 @@
-//! Display board for the junction.
-//!
-//! The frame has three boxes. The top left holds the tracks, sidings, and
-//! bypasses. A train moves there only when a Unix socket report names its next
-//! place. Until the next report it stays, including inside a siding, on a
-//! bypass, or on the crossing. The top right lists those reports.
-//! The bottom lists every train that has reported.
-//!
-//! A report is one line:
-//! `TrainN E IN_BYPASS N_E`
-//! The fields are the train, its destination, and the state. Siding lines
-//! carry `IN_SIDING N_SIDING`. Crossing lines carry `IS_CROSSING` and no
-//! bypass id. The same line again leaves the train where it is. The board
-//! chooses the drawn stop, including the seat beside a destination letter
-//! once the train is `SPEEDING`.
-//!
-//! The junction pane is a matrix that fills the pane. North, south, east, and
-//! west are straight runs of the same length that meet at the crossing. Each
-//! siding is one cell beside its own arm, one cell in from the tip, and
-//! is drawn in its own colour. Each bypass is two arms of a rectangle around
-//! the crossing, drawn in a third colour. The arms of the cross stay the
-//! track colour, including where they pass through that rectangle.
-//!
-//! A train is drawn on one cell and stays there until the next report names
-//! that train. `APPROACHING` is the tip of the arm. The next report either
-//! moves the train onto the siding one cell in from that tip, or ahead onto a
-//! bypass or the crossing. A through train reported `SPEEDING` without a crossing line
-//! stands on the crossing for one delay first. The cell it leaves is painted
-//! in that piece's colour again.
-//!
-//! Run it with `cargo run --bin displayboard`. Pass `--delay SECONDS` to hold
-//! each picture before the next report is drawn. The default is 2 seconds.
-//! `--delay 0` draws every report that is already waiting. The junction pane is
-//! sized from the terminal: a cell is about twice as tall as it is wide, so
-//! the pane is two columns per row and the picture is not stretched. The
-//! report list takes the width that remains. A terminal of about 120 columns
-//! and 40 rows shows the whole junction. Reports go to the socket
-//! path shown in Diagnostics. Press `q` to leave.
+// Copyright 2026 Nirmalya Sengupta
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+//! Draws the junction from socket reports. A train moves only when a report names it.
+//! `cargo run --bin displayboard -- --delay SECONDS`. Default delay is 2. `q` quits.
 
 use std::collections::VecDeque;
 use std::io::{self, BufRead, BufReader};
@@ -50,14 +28,11 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Style};
 use ratatui::widgets::{Block, Paragraph};
 use ratatui::{DefaultTerminal, Frame};
-use single_track_train_junction::{
-    display_report, path_for, path_uses_crossing, source, BypassId, Direction, MaybePath, SidingId,
-    Train, TrainState, DISPLAY_SOCKET,
+use train_junction::{
+    path_for, path_uses_crossing, source, BypassId, Direction, MaybePath, SidingId, Train,
+    TrainState, DISPLAY_SOCKET,
 };
 
-/// One place the board is showing. The socket names the train, destination,
-/// and state. The board sets `step` to the stop it draws for that state.
-/// The sample walk uses train N. S, E, and W use this same struct.
 #[derive(Clone, Copy)]
 struct Shown {
     train: Train,
@@ -68,15 +43,11 @@ struct Shown {
 
 const GRID_WIDTH: u16 = 17;
 const GRID_HEIGHT: u16 = 17;
-const TRACK_LEN: usize = 7;
-const SIDING_LEN: usize = 1;
-const BYPASS_LEN: usize = 5;
 const SEAT_LEN: usize = 3;
 const TRACK_COLOR: Color = Color::DarkGray;
 const SIDING_COLOR: Color = Color::Blue;
 const BYPASS_COLOR: Color = Color::Red;
 
-/// One logical cell stretched so the grid fills the junction pane.
 struct Picture {
     origin: Rect,
     cell_w: u16,
@@ -85,7 +56,6 @@ struct Picture {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum CellKind {
-    Empty,
     Track,
     Siding,
     Bypass,
@@ -93,15 +63,9 @@ enum CellKind {
     Label,
 }
 
-struct Ink {
-    glyph: char,
-    kind: CellKind,
-}
-
 const SOCKET_PATH: &str = DISPLAY_SOCKET;
 const LOG_LIMIT: usize = 6;
 
-/// Places visited so far. `SPEEDING` is recorded separately from the places.
 struct Progress {
     train: Train,
     destination: Direction,
@@ -124,7 +88,6 @@ impl Progress {
     }
 }
 
-/// Trains currently on the board, plus the reports that put them there.
 struct Board {
     trains: [Option<Shown>; 4],
     progress: [Option<Progress>; 4],
@@ -146,8 +109,6 @@ impl Board {
         }
     }
 
-    /// Apply one socket line. A line that does not parse leaves every train
-    /// where it already is.
     fn apply_line(&mut self, line: &str) {
         match parse_report(line) {
             Ok(mut shown) => {
@@ -194,7 +155,6 @@ impl Board {
     }
 }
 
-/// Arrival index beside that destination's label. The label itself stays put.
 fn exit_step(board: &Board, shown: Shown) -> usize {
     if let Some(existing) = board.trains[train_slot(shown.train)] {
         if existing.state == TrainState::IS_SPEEDING && existing.destination == shown.destination {
@@ -256,7 +216,6 @@ fn train_slot(train: Train) -> usize {
     }
 }
 
-/// `TrainN E IN_BYPASS N_E` — train, destination, state.
 fn parse_report(line: &str) -> Result<Shown, String> {
     let mut parts = line.split_whitespace();
     let train = parse_train(parts.next().ok_or("report is empty")?)?;
@@ -372,8 +331,6 @@ fn read_reports(stream: UnixStream, tx: Sender<Feed>) {
     }
 }
 
-/// Cells of the piece this train is on, in the direction it travels.
-/// The socket names the piece. The board walks these cells.
 fn cells_for(train: Train, destination: Direction, state: TrainState) -> Vec<(u16, u16)> {
     let from = source(train);
     match state {
@@ -409,8 +366,6 @@ fn east_track() -> Vec<(u16, u16)> {
 }
 
 const CROSSING: (u16, u16) = (8, 8);
-const RING_NEAR: u16 = 5;
-const RING_FAR: u16 = 11;
 
 fn siding_walk(id: SidingId) -> Vec<(u16, u16)> {
     match id {
@@ -430,7 +385,6 @@ fn toward_junction(direction: Direction) -> Vec<(u16, u16)> {
     }
 }
 
-/// The N, E, S, or W mark on the grid. A speeding train sits beside it.
 fn compass_label(direction: Direction) -> (u16, u16) {
     match direction {
         Direction::N => (8, 0),
@@ -440,10 +394,7 @@ fn compass_label(direction: Direction) -> (u16, u16) {
     }
 }
 
-/// Letter positions for a comma-separated list beside the label.
-/// North and south keep one blank column after the letter.
-/// East uses the row above the label. West uses the row below the label,
-/// so the list does not cover the west siding.
+/// West sits below its label so the list does not cover the west siding.
 fn speeding_letter_cell(destination: Direction, index: usize, count: usize) -> (u16, u16) {
     let (x, y) = compass_label(destination);
     let count = count.max(1);
@@ -473,18 +424,6 @@ fn speeding_trains(shown: &[Shown], destination: Direction) -> Vec<Train> {
     group.into_iter().map(|place| place.train).collect()
 }
 
-fn spot(all: &[Shown], shown: Shown) -> (u16, u16) {
-    if !matches!(shown.state, TrainState::IS_SPEEDING) {
-        return cell(shown);
-    }
-    let trains = speeding_trains(all, shown.destination);
-    let index = trains
-        .iter()
-        .position(|train| *train == shown.train)
-        .unwrap_or(shown.step);
-    speeding_letter_cell(shown.destination, index, trains.len().max(1))
-}
-
 fn bypass_walk(id: BypassId, from: Direction) -> Vec<(u16, u16)> {
     let cells = match id {
         BypassId::N_E => vec![(9, 5), (10, 5), (11, 5), (11, 6), (11, 7)],
@@ -501,31 +440,6 @@ fn bypass_walk(id: BypassId, from: Direction) -> Vec<(u16, u16)> {
 fn reversed(mut cells: Vec<(u16, u16)>) -> Vec<(u16, u16)> {
     cells.reverse();
     cells
-}
-
-fn ink_at(x: u16, y: u16) -> Ink {
-    if let Some(kind) = structure_kind(x, y) {
-        return Ink {
-            glyph: if kind == CellKind::Crossing {
-                '▣'
-            } else {
-                ' '
-            },
-            kind,
-        };
-    }
-    for direction in [Direction::N, Direction::E, Direction::S, Direction::W] {
-        if compass_label(direction) == (x, y) {
-            return Ink {
-                glyph: letter_of_direction(direction),
-                kind: CellKind::Label,
-            };
-        }
-    }
-    Ink {
-        glyph: ' ',
-        kind: CellKind::Empty,
-    }
 }
 
 fn structure_kind(x: u16, y: u16) -> Option<CellKind> {
@@ -581,26 +495,9 @@ fn train_color(train: Train) -> Color {
     }
 }
 
-fn describe(shown: Shown) -> String {
-    let name = match shown.train {
-        Train::TrainN => "TrainN",
-        Train::TrainS => "TrainS",
-        Train::TrainE => "TrainE",
-        Train::TrainW => "TrainW",
-    };
-    match shown.state {
-        TrainState::IS_APPROACHING => format!("{name} APPROACHING"),
-        TrainState::IS_IN_SIDING(id) => format!("{name} IN_SIDING {id:?}"),
-        TrainState::IS_IN_BYPASS(id) => format!("{name} IN_BYPASS {id:?}"),
-        TrainState::IS_CROSSING => format!("{name} IS_CROSSING"),
-        TrainState::IS_SPEEDING => format!("{name} SPEEDING"),
-    }
-}
-
 const POLL: Duration = Duration::from_millis(100);
 const DEFAULT_DELAY: Duration = Duration::from_secs(2);
 
-/// How long the current picture stays before the next report is drawn.
 struct Hold {
     delay: Duration,
     release_at: Instant,
@@ -616,14 +513,51 @@ impl Hold {
 }
 
 fn main() -> io::Result<()> {
-    let delay = match parse_delay(std::env::args().skip(1)) {
-        Ok(delay) => delay,
+    match parse_cli(std::env::args().skip(1)) {
+        Ok(Cli::Help) => {
+            println!("{}", help_text());
+            Ok(())
+        }
+        Ok(Cli::Run { delay }) => ratatui::run(|terminal| run(terminal, delay)),
         Err(message) => {
             eprintln!("{message}");
             std::process::exit(2);
         }
-    };
-    ratatui::run(|terminal| run(terminal, delay))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Cli {
+    Help,
+    Run { delay: Duration },
+}
+
+fn parse_cli<I>(args: I) -> Result<Cli, String>
+where
+    I: IntoIterator<Item = String>,
+{
+    let args: Vec<String> = args.into_iter().collect();
+    if args.iter().any(|arg| arg == "-h" || arg == "--help") {
+        return Ok(Cli::Help);
+    }
+    parse_delay(args).map(|delay| Cli::Run { delay })
+}
+
+fn help_text() -> String {
+    "\
+Draw the railway junction from reports on the display socket.
+
+usage:
+  cargo run --bin displayboard -- --delay <N>
+  cargo run --bin displayboard -- -h
+
+options:
+  --delay <N>   hold each picture for N whole seconds (default 2)
+  -h, --help    print this help and exit
+
+q quits the board.
+"
+    .to_string()
 }
 
 fn run(terminal: &mut DefaultTerminal, delay: Duration) -> io::Result<()> {
@@ -642,7 +576,6 @@ fn run(terminal: &mut DefaultTerminal, delay: Duration) -> io::Result<()> {
     }
 }
 
-/// `--delay SECONDS`. No arguments means [`DEFAULT_DELAY`].
 fn parse_delay<I>(args: I) -> Result<Duration, String>
 where
     I: IntoIterator<Item = String>,
@@ -667,13 +600,7 @@ where
 }
 
 fn usage(reason: &str) -> String {
-    format!("{reason}\nusage: cargo run --bin displayboard -- --delay <seconds>")
-}
-
-fn take_reports(incoming: &Receiver<Feed>, board: &mut Board) {
-    let mut waiting = VecDeque::new();
-    let mut hold = Hold::starting(Duration::ZERO, Instant::now());
-    take_due(incoming, board, &mut waiting, &mut hold, Instant::now());
+    format!("{reason}\n{}", help_text())
 }
 
 /// Socket notes are applied at once. Each delay holds the picture, and the
@@ -772,11 +699,6 @@ fn panes(area: Rect) -> (Rect, Rect, Rect) {
         top.height,
     );
     (junction, feed, bottom)
-}
-
-fn junction_inner(area: Rect) -> Rect {
-    let (junction, _, _) = panes(area);
-    Block::bordered().inner(junction)
 }
 
 fn draw(frame: &mut Frame, board: &Board) {
@@ -913,7 +835,7 @@ fn piece_color(kind: CellKind) -> Color {
         CellKind::Siding => SIDING_COLOR,
         CellKind::Bypass => BYPASS_COLOR,
         CellKind::Track | CellKind::Crossing => TRACK_COLOR,
-        CellKind::Label | CellKind::Empty => Color::Reset,
+        CellKind::Label => Color::Reset,
     }
 }
 fn opposite(fill: Color) -> Color {
@@ -1025,6 +947,59 @@ mod tests {
     use ratatui::Terminal;
 
     use super::*;
+    use train_junction::display_report;
+
+    const TRACK_LEN: usize = 7;
+    const SIDING_LEN: usize = 1;
+    const BYPASS_LEN: usize = 5;
+    const RING_NEAR: u16 = 5;
+    const RING_FAR: u16 = 11;
+
+    fn spot(all: &[Shown], shown: Shown) -> (u16, u16) {
+        if !matches!(shown.state, TrainState::IS_SPEEDING) {
+            return cell(shown);
+        }
+        let trains = speeding_trains(all, shown.destination);
+        let index = trains
+            .iter()
+            .position(|train| *train == shown.train)
+            .unwrap_or(shown.step);
+        speeding_letter_cell(shown.destination, index, trains.len().max(1))
+    }
+
+    fn describe(shown: Shown) -> String {
+        let name = match shown.train {
+            Train::TrainN => "TrainN",
+            Train::TrainS => "TrainS",
+            Train::TrainE => "TrainE",
+            Train::TrainW => "TrainW",
+        };
+        match shown.state {
+            TrainState::IS_APPROACHING => format!("{name} APPROACHING"),
+            TrainState::IS_IN_SIDING(id) => format!("{name} IN_SIDING {id:?}"),
+            TrainState::IS_IN_BYPASS(id) => format!("{name} IN_BYPASS {id:?}"),
+            TrainState::IS_CROSSING => format!("{name} IS_CROSSING"),
+            TrainState::IS_SPEEDING => format!("{name} SPEEDING"),
+        }
+    }
+
+    fn take_reports(incoming: &Receiver<Feed>, board: &mut Board) {
+        let mut waiting = VecDeque::new();
+        let mut hold = Hold::starting(Duration::ZERO, Instant::now());
+        take_due(incoming, board, &mut waiting, &mut hold, Instant::now());
+    }
+
+    fn junction_inner(area: Rect) -> Rect {
+        let (junction, _, _) = panes(area);
+        Block::bordered().inner(junction)
+    }
+
+    fn schematic_is_blank(x: u16, y: u16) -> bool {
+        structure_kind(x, y).is_none()
+            && ![Direction::N, Direction::E, Direction::S, Direction::W]
+                .into_iter()
+                .any(|direction| compass_label(direction) == (x, y))
+    }
 
     #[test]
     fn the_default_hold_is_two_seconds() {
@@ -1048,6 +1023,21 @@ mod tests {
         assert!(parse_delay(["--delay".to_string()]).is_err());
         assert!(parse_delay(["--delay".to_string(), "2.5".to_string()]).is_err());
         assert!(parse_delay(["--pause".to_string()]).is_err());
+    }
+
+    #[test]
+    fn help_is_requested_by_short_and_long_flags() {
+        assert_eq!(parse_cli(["-h".to_string()]), Ok(Cli::Help));
+        assert_eq!(parse_cli(["--help".to_string()]), Ok(Cli::Help));
+    }
+
+    #[test]
+    fn help_text_names_the_delay_and_help_flags() {
+        let text = help_text();
+        assert!(text.contains("--delay"));
+        assert!(text.contains("-h"));
+        assert!(text.contains("--help"));
+        assert!(text.contains("displayboard"));
     }
 
     #[test]
@@ -1142,12 +1132,15 @@ mod tests {
         ]) {
             for (x, y) in cells {
                 assert!(seen.insert((x, y)), "cell {x},{y} is used twice");
-                assert_ne!(ink_at(x, y).kind, CellKind::Empty);
+                assert!(structure_kind(x, y).is_some());
             }
         }
         assert!(seen.insert(CROSSING));
-        assert_eq!(ink_at(CROSSING.0, CROSSING.1).glyph, '▣');
-        assert_eq!(ink_at(0, 0).kind, CellKind::Empty);
+        assert_eq!(
+            structure_kind(CROSSING.0, CROSSING.1),
+            Some(CellKind::Crossing)
+        );
+        assert!(schematic_is_blank(0, 0));
         let (x, y) = screen_cell(120, 40, (0, 0));
         let mut terminal = Terminal::new(TestBackend::new(120, 40)).unwrap();
         terminal
@@ -1285,9 +1278,8 @@ mod tests {
             (9, 14),
             (2, 9),
         ] {
-            assert_eq!(
-                ink_at(former.0, former.1).kind,
-                CellKind::Empty,
+            assert!(
+                schematic_is_blank(former.0, former.1),
                 "the old siding loop at {},{} is gone",
                 former.0,
                 former.1
@@ -1326,7 +1318,7 @@ mod tests {
                 );
             }
         }
-        assert_eq!(ink_at(7, 7).kind, CellKind::Empty);
+        assert!(schematic_is_blank(7, 7));
         assert!(touches(bypass_walk(BypassId::N_E, Direction::N)[0], (8, 5)));
         assert!(touches(bypass_walk(BypassId::N_W, Direction::N)[0], (8, 5)));
         assert!(touches(CROSSING, *north_track().last().unwrap()));
@@ -1596,7 +1588,7 @@ mod tests {
 
     #[test]
     fn every_train_uses_the_same_placement() {
-        use single_track_train_junction::{
+        use train_junction::{
             bypass_between, legal_destinations, own_siding, MaybeBypass, TRAINS,
         };
 
@@ -1630,9 +1622,9 @@ mod tests {
                         );
                         assert!(x < GRID_WIDTH && y < GRID_HEIGHT);
                         if matches!(stage, TrainState::IS_SPEEDING) {
-                            assert_eq!(ink_at(x, y).kind, CellKind::Empty);
+                            assert!(schematic_is_blank(x, y));
                         } else {
-                            assert_ne!(ink_at(x, y).kind, CellKind::Empty);
+                            assert!(structure_kind(x, y).is_some());
                         }
                     }
                 }

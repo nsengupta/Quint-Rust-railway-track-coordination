@@ -1,11 +1,23 @@
+// Copyright 2026 Nirmalya Sengupta
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 use super::path::{path_for, path_uses_crossing, paths_contend, resources_of, MaybePath, Path};
 use super::resource::{
     principal_track, BypassId, MaybeOccupiedBy, RailResource, SidingId, TrackId,
 };
 use super::train::{destination_is_legal, own_siding, source, Destination, Train, TRAINS};
 
-/// Where a train is. There is no MOVING state: a wait on a principal is forbidden,
-/// and one route can cover two distinct intervals.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[allow(non_camel_case_types)] // names match the Quint TrainState variants
 pub enum TrainState {
@@ -16,7 +28,6 @@ pub enum TrainState {
     IS_SPEEDING,
 }
 
-/// One slot per train. Quint stores this as `Train -> TrainState`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TrainStates {
     pub train_n: TrainState,
@@ -52,7 +63,6 @@ impl TrainStates {
     }
 }
 
-/// One slot per resource. Two occupants of the same key cannot be represented.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Occupancy {
     pub n_track: MaybeOccupiedBy,
@@ -124,8 +134,6 @@ impl Occupancy {
     }
 }
 
-/// Quint state: `train_is_in_state`, `resource_occupancy`, and `destination`.
-/// The path is derived from the destination, so the two cannot drift.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Junction {
     pub train_is_in_state: TrainStates,
@@ -133,7 +141,6 @@ pub struct Junction {
     pub destination: Destinations,
 }
 
-/// Quint `destination: Train -> Destination`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Destinations {
     pub train_n: Destination,
@@ -153,7 +160,6 @@ impl Destinations {
     }
 }
 
-/// A destination equal to that train's source, or left undeclared.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct IllegalDestination {
     pub train: Train,
@@ -161,7 +167,6 @@ pub struct IllegalDestination {
 }
 
 impl Junction {
-    /// All four trains approaching, every resource free, each destination a legal `GoingTo`.
     pub fn initial(destination: Destinations) -> Result<Self, IllegalDestination> {
         for t in [Train::TrainN, Train::TrainS, Train::TrainE, Train::TrainW] {
             match destination.get(t) {
@@ -181,8 +186,6 @@ impl Junction {
         })
     }
 
-    /// `NoPath` only for `UNDECLARED` or a destination equal to the source.
-    /// `initial` does not produce those.
     pub fn chosen_path(self, t: Train) -> MaybePath {
         match self.destination.get(t) {
             Destination::UNDECLARED => MaybePath::NoPath,
@@ -197,8 +200,6 @@ impl Junction {
         }
     }
 
-    /// Resources derived from the train's path. While the train is in a siding,
-    /// its own siding is included as well. The path pair itself does not change.
     pub fn resources_allowed(self, t: Train) -> Vec<RailResource> {
         let Some(p) = self.chosen_path_pair(t) else {
             return Vec::new();
@@ -210,7 +211,6 @@ impl Junction {
         allowed
     }
 
-    /// Contention is the overlap of the two trains' path resources.
     pub fn contends_with(self, a: Train, b: Train) -> bool {
         match (self.chosen_path_pair(a), self.chosen_path_pair(b)) {
             (Some(pa), Some(pb)) => paths_contend(pa, pb),
@@ -218,7 +218,6 @@ impl Junction {
         }
     }
 
-    /// Quint `resources_held_by(t)`.
     pub fn resources_held_by(self, t: Train) -> Vec<RailResource> {
         RESOURCES
             .into_iter()
@@ -226,7 +225,6 @@ impl Junction {
             .collect()
     }
 
-    /// Quint `trains_occupy_only_their_routes`.
     pub fn trains_occupy_only_their_routes(self) -> bool {
         TRAINS.iter().all(|&t| match self.chosen_path(t) {
             MaybePath::NoPath => self.resources_held_by(t).is_empty(),
@@ -242,7 +240,6 @@ impl Junction {
         })
     }
 
-    /// Quint `sidings_are_each_trains_own`.
     pub fn sidings_are_each_trains_own(self) -> bool {
         TRAINS.iter().all(|&t| match self.train_is_in_state.get(t) {
             TrainState::IS_IN_SIDING(siding) => siding == own_siding(t),
@@ -250,8 +247,6 @@ impl Junction {
         })
     }
 
-    /// Quint `crossing_train_holds_principal_and_crossing`.
-    /// A train in `IS_CROSSING` is the occupant of its source principal and of `CROSSING`.
     pub fn crossing_train_holds_principal_and_crossing(self) -> bool {
         TRAINS.iter().all(|&t| match self.train_is_in_state.get(t) {
             TrainState::IS_CROSSING => {
@@ -264,7 +259,6 @@ impl Junction {
         })
     }
 
-    /// Quint `speeding_train_holds_nothing`.
     pub fn speeding_train_holds_nothing(self) -> bool {
         TRAINS.iter().all(|&t| match self.train_is_in_state.get(t) {
             TrainState::IS_SPEEDING => self.resources_held_by(t).is_empty(),
@@ -272,7 +266,6 @@ impl Junction {
         })
     }
 
-    /// Quint `coordination_invariant`.
     pub fn coordination_invariant(self) -> bool {
         self.trains_occupy_only_their_routes()
             && self.sidings_are_each_trains_own()

@@ -1,20 +1,25 @@
-//! A replaceable choice of which enabled train moves next.
-//!
-//! The Quint script leaves that choice as `oneOf` constrained by strong fairness.
-//! `RoundRobin` is one Rust policy that meets the assumption. It is not part of
-//! the verified specification.
+// Copyright 2026 Nirmalya Sengupta
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+//! Chooses which enabled train moves next. `RoundRobin` is one such policy.
 
 use crate::{ActionDisabled, Destinations, Junction, Train, TrainState, TRAINS};
 
-/// Picks the next train from those for which `Junction::advance` is enabled.
-///
-/// The returned train is one of `enabled`, or `None` when `enabled` is empty.
 pub trait Scheduler {
     fn pick(&mut self, enabled: &[Train]) -> Option<Train>;
 }
 
-/// Walks `TRAINS` in order, starting one past the train that last moved.
-///
 /// An enabled train is chosen at least once every four decisions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RoundRobin {
@@ -50,46 +55,55 @@ impl Scheduler for RoundRobin {
     }
 }
 
-/// One decision of a scheduled junction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ScheduleStep {
     Moved(Train),
     Idle,
 }
 
-/// The junction plus a scheduler. The scheduler is chosen by the caller.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScheduledJunction<S> {
     junction: Junction,
     scheduler: S,
+    enabled: Vec<Train>,
 }
 
-impl<S> ScheduledJunction<S> {
+pub fn all_speeding(junction: Junction) -> bool {
+    TRAINS
+        .into_iter()
+        .all(|train| junction.train_is_in_state.get(train) == TrainState::IS_SPEEDING)
+}
+
+/// `frames[0]` is the initial state. Each later frame follows one entry of `moves`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunTrace {
+    pub destinations: Destinations,
+    pub frames: Vec<[TrainState; 4]>,
+    pub moves: Vec<Train>,
+}
+
+impl<S: Scheduler> ScheduledJunction<S> {
     pub fn new(junction: Junction, scheduler: S) -> Self {
         Self {
             junction,
             scheduler,
+            enabled: Vec::with_capacity(TRAINS.len()),
         }
     }
 
-    pub fn junction(self) -> Junction
-    where
-        S: Copy,
-    {
+    pub fn junction(&self) -> Junction {
         self.junction
     }
-}
 
-impl<S: Scheduler> ScheduledJunction<S> {
-    /// Moves the train the scheduler picks. `Idle` when no train can advance.
     pub fn step(&mut self) -> ScheduleStep {
-        let mut enabled = Vec::with_capacity(TRAINS.len());
+        // Allocated once in new. clear keeps that capacity for the next step.
+        self.enabled.clear();
         for train in TRAINS {
-            if self.junction.advance(train).is_ok() {
-                enabled.push(train);
+            if self.junction.can_advance(train) {
+                self.enabled.push(train);
             }
         }
-        let Some(train) = self.scheduler.pick(&enabled) else {
+        let Some(train) = self.scheduler.pick(&self.enabled) else {
             return ScheduleStep::Idle;
         };
         match self.junction.advance(train) {
@@ -100,32 +114,11 @@ impl<S: Scheduler> ScheduledJunction<S> {
             Err(ActionDisabled) => ScheduleStep::Idle,
         }
     }
-}
 
-/// Every train has left the coordination area.
-pub fn all_speeding(junction: Junction) -> bool {
-    TRAINS
-        .into_iter()
-        .all(|train| junction.train_is_in_state.get(train) == TrainState::IS_SPEEDING)
-}
-
-/// States recorded while a scheduled junction runs.
-///
-/// `frames[0]` is the initial state. Each later frame follows one entry of `moves`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RunTrace {
-    pub destinations: Destinations,
-    pub frames: Vec<[TrainState; 4]>,
-    pub moves: Vec<Train>,
-}
-
-impl<S: Scheduler> ScheduledJunction<S> {
-    /// Runs until no train can move, or until `limit` moves have been made.
-    /// The trace is data. The caller decides how to emit it.
     pub fn run_until_idle(&mut self, limit: usize) -> RunTrace {
         let mut trace = RunTrace {
             destinations: self.junction.destination,
-            frames: vec![places(self.junction)],
+            frames: vec![train_states(self.junction)],
             moves: Vec::new(),
         };
         for _ in 0..limit {
@@ -133,7 +126,7 @@ impl<S: Scheduler> ScheduledJunction<S> {
                 ScheduleStep::Idle => break,
                 ScheduleStep::Moved(train) => {
                     trace.moves.push(train);
-                    trace.frames.push(places(self.junction));
+                    trace.frames.push(train_states(self.junction));
                 }
             }
         }
@@ -141,7 +134,7 @@ impl<S: Scheduler> ScheduledJunction<S> {
     }
 }
 
-fn places(junction: Junction) -> [TrainState; 4] {
+fn train_states(junction: Junction) -> [TrainState; 4] {
     TRAINS.map(|train| junction.train_is_in_state.get(train))
 }
 
@@ -288,9 +281,9 @@ mod tests {
         ];
 
         let mut run = ScheduledJunction::new(started(), RoundRobin::new());
-        for (step, places_after) in trace {
+        for (step, states_after) in trace {
             assert_eq!(run.step(), step);
-            assert_eq!(super::places(run.junction()), places_after);
+            assert_eq!(super::train_states(run.junction()), states_after);
             assert!(run.junction().coordination_invariant());
         }
         assert!(all_speeding(run.junction()));
@@ -317,7 +310,7 @@ mod tests {
         assert_eq!(trace.frames.len(), trace.moves.len() + 1);
         assert_eq!(
             trace.frames.last().copied(),
-            Some(super::places(run.junction()))
+            Some(super::train_states(run.junction()))
         );
         assert!(all_speeding(run.junction()));
     }

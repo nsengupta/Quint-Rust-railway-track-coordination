@@ -1,15 +1,18 @@
-//! Library of draft types for `single_track_train_junction.qnt`.
-//!
-//! The library modules live under `src/lib`. Cargo still roots the crate at
-//! this file, so each module is pointed there with `path`.
-//!
-//! The types and the pure layout functions live in `src/lib/junction_participants`.
-//! The four `choose_*` coordination actions are ported there, on `grant` and `discard`.
-//! `advance` tries those four for a train the caller supplies.
-//! `src/lib/scheduler.rs` chooses that train. `RoundRobin` is one such policy.
-//! `src/bin/single_track_train_junction.rs` selects a scheduling policy and emits one run.
-//! `src/bin/displayboard.rs` draws the junction from `display_reports` lines.
-//! `src/bin/driver/main.rs` replays Quint traces through those actions.
+// Copyright 2026 Nirmalya Sengupta
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+//! Modules live under `src/lib` and are reached from this file with `path`.
 
 #[path = "lib/junction_participants/mod.rs"]
 mod junction_participants;

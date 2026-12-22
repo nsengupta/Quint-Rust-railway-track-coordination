@@ -1,13 +1,6 @@
 #![allow(non_snake_case)] // Quint records `destN`, `destS`, `destE`, and `destW`.
 
-//! Quint Connect driver. Replays a trace by passing each recorded nondeterministic
-//! pick to the junction transitions. It does not choose a train itself.
-//!
-//! `keep`, `discard`, and `grant` are not trace actions. A Quint run with `--mbt`
-//! records `init` and the four `choose_*` actions only. Those three are already
-//! inside the junction transitions.
-//!
-//! Replay: `cargo test --bin driver -- --nocapture`
+//! Replays a Quint trace. `cargo test --bin driver -- --nocapture`
 
 mod connect_replay;
 mod junction_trace;
@@ -15,11 +8,10 @@ mod junction_trace;
 use anyhow::bail;
 use junction_trace::{JunctionTrace, WireDirection, WireTrain};
 use quint_connect::{switch, Driver, Result, State, Step};
-use single_track_train_junction::{
+use train_junction::{
     ActionDisabled, Destination, Destinations, Direction, IllegalDestination, Junction, Train,
 };
 
-/// Holds the junction produced by `init` and updated by each `choose_*` step.
 #[derive(Default)]
 struct CoordinationDriver {
     junction: Option<Junction>,
@@ -27,7 +19,6 @@ struct CoordinationDriver {
 
 #[allow(dead_code)] // called from `Driver::step`, which the replay test invokes
 impl CoordinationDriver {
-    /// `init` picks `destN`, `destS`, `destE`, and `destW`.
     fn init(
         &mut self,
         dest_n: Direction,

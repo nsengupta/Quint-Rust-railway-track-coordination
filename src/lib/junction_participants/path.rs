@@ -1,7 +1,20 @@
+// Copyright 2026 Nirmalya Sengupta
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 use super::direction::{Direction, DIRECTIONS};
 use super::resource::{principal_track, BypassId, RailResource};
 
-/// A directed pair of primary directions. `N → E` and `E → N` are different paths.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Path {
     pub from: Direction,
@@ -15,7 +28,6 @@ pub fn path(origin: Direction, dest: Direction) -> Path {
     }
 }
 
-/// The twelve directed paths: each origin with each of the other three destinations.
 pub fn all_paths() -> Vec<Path> {
     let mut paths = Vec::with_capacity(12);
     for origin in DIRECTIONS {
@@ -28,14 +40,12 @@ pub fn all_paths() -> Vec<Path> {
     paths
 }
 
-/// Quint `SomePath(Path) | NoPath`. `NoPath` is a direction paired with itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MaybePath {
     SomePath(Path),
     NoPath,
 }
 
-/// Opposite directions have no bypass. Adjacent directions have the one that joins them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MaybeBypass {
     SomeBypass(BypassId),
@@ -75,10 +85,7 @@ pub fn bypass_of(p: Path) -> MaybeBypass {
     }
 }
 
-/// Static resources of the direction pair. Opposite paths use the two principals
-/// and `CROSSING`. Adjacent paths use the two principals and the joining bypass.
-/// A siding is not included; `Junction::resources_allowed` adds the train's own
-/// siding only while that train is `IS_IN_SIDING`.
+/// A siding is not included. It is held only while the train is `IS_IN_SIDING`.
 pub fn resources_of(p: Path) -> Vec<RailResource> {
     let mut resources = vec![
         RailResource::Track(principal_track(p.from)),

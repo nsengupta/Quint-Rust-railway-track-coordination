@@ -1,8 +1,18 @@
-//! Lines the display board reads from its Unix socket.
-//!
-//! A line names the train, its destination, and the state it occupies.
-//! A siding or bypass id is included when that state has one.
-//! The board chooses the drawn stop.
+// Copyright 2026 Nirmalya Sengupta
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+//! Socket lines: train, destination, and state. No cell.
 
 use crate::scheduler::RunTrace;
 use crate::{Destination, Direction, Train, TrainState, TRAINS};
@@ -10,7 +20,6 @@ use crate::{Destination, Direction, Train, TrainState, TRAINS};
 /// Relative to the process working directory: `pwd/tmp/quint-junction-display.sock`.
 pub const DISPLAY_SOCKET: &str = "tmp/quint-junction-display.sock";
 
-/// `TrainN E IN_BYPASS N_E`.
 pub fn display_report(train: Train, destination: Direction, state: TrainState) -> String {
     let place = match state {
         TrainState::IS_APPROACHING => "APPROACHING".to_string(),
@@ -22,8 +31,7 @@ pub fn display_report(train: Train, destination: Direction, state: TrainState) -
     format!("{train:?} {destination:?} {place}")
 }
 
-/// The opening state of each train, then one line each time a train's state
-/// differs from the previous frame. A train that did not move is omitted.
+/// Opening state of each train, then one line per real state change.
 pub fn display_reports(trace: &RunTrace) -> Vec<String> {
     let mut lines = Vec::new();
     let mut seen = [None; TRAINS.len()];

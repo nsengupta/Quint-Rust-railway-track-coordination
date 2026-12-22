@@ -1,7 +1,20 @@
+// Copyright 2026 Nirmalya Sengupta
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 use super::direction::{Direction, DIRECTIONS};
 use super::resource::SidingId;
 
-/// The four approaches. The train's name is its source, not its destination.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Train {
     TrainN,
@@ -12,8 +25,6 @@ pub enum Train {
 
 pub const TRAINS: [Train; 4] = [Train::TrainN, Train::TrainS, Train::TrainE, Train::TrainW];
 
-/// `init` stores `GoingTo(d)` and never produces `UNDECLARED`.
-/// The chosen destination stays for the passage.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Destination {
     UNDECLARED,
@@ -29,7 +40,6 @@ pub fn source(t: Train) -> Direction {
     }
 }
 
-/// The three directions other than this train's source.
 pub fn legal_destinations(t: Train) -> [Direction; 3] {
     let origin = source(t);
     let mut out = [Direction::N; 3];
@@ -47,8 +57,6 @@ pub fn destination_is_legal(t: Train, d: Direction) -> bool {
     legal_destinations(t).contains(&d)
 }
 
-/// The siding a coordination step may grant this train. It is not part of the
-/// path. Each siding admits only the train of that approach.
 pub fn own_siding(t: Train) -> SidingId {
     match t {
         Train::TrainN => SidingId::N_SIDING,

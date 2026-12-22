@@ -1685,16 +1685,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bbbb5d9659141646ae647b42fe094daf6c6192d1620870b449d9557f748b2daa"
 
 [[package]]
-name = "single_track_train_junction"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "quint-connect",
- "ratatui",
- "serde",
-]
-
-[[package]]
 name = "siphasher"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1957,6 +1947,16 @@ name = "tinyvec"
 version = "1.13.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
+
+[[package]]
+name = "train_junction"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "quint-connect",
+ "ratatui",
+ "serde",
+]
 
 [[package]]
 name = "typenum"

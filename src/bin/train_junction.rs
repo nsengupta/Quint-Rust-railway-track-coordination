@@ -1,6 +1,4 @@
-//! Runs one Rust scheduling policy. The junction never prints.
-//! `execute` hands the finished run to the function it is given.
-//! The runner then writes one display-board line for each real state.
+//! Runs one scheduling policy and writes the display-board lines.
 
 use std::io::{self, Write};
 use std::os::unix::net::UnixStream;
@@ -8,35 +6,67 @@ use std::path::Path;
 use std::thread;
 use std::time::Duration;
 
-use single_track_train_junction::{
+use train_junction::{
     display_reports, legal_destinations, source, Destination, Destinations, Junction, RoundRobin,
     RunTrace, ScheduledJunction, Train, TrainState, DISPLAY_SOCKET, TRAINS,
 };
 
-/// Pause between reports so the board can show each state before the next line.
 const DISPLAY_GAP: Duration = Duration::from_millis(250);
 
 const STEP_LIMIT: usize = 32;
 
 fn main() {
-    let options = match Options::from_env(std::env::args().skip(1)) {
-        Ok(options) => options,
+    match parse_cli(std::env::args().skip(1)) {
+        Ok(Cli::Help) => println!("{}", help_text()),
+        Ok(Cli::Run(options)) => execute(options, |view| {
+            print_run(view);
+            publish_display(view);
+        }),
         Err(message) => {
             eprintln!("{message}");
             std::process::exit(2);
         }
-    };
-    execute(options, |view| {
-        print_run(view);
-        publish_display(view);
-    });
+    }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Cli {
+    Help,
+    Run(Options),
+}
+
+fn parse_cli<I>(args: I) -> Result<Cli, String>
+where
+    I: IntoIterator<Item = String>,
+{
+    let args: Vec<String> = args.into_iter().collect();
+    if args.iter().any(|arg| arg == "-h" || arg == "--help") {
+        return Ok(Cli::Help);
+    }
+    Options::from_env(args).map(Cli::Run)
+}
+
+fn help_text() -> String {
+    "\
+Run one scheduled passage of the railway junction.
+
+usage:
+  cargo run --bin train_junction -- --scheduler round-robin --seed <N>
+  cargo run --bin train_junction -- -h
+
+options:
+  --scheduler round-robin   choose the next enabled train in round-robin order
+  --seed <N>                draw the four destinations from this unsigned number
+  -h, --help                print this help and exit
+"
+    .to_string()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Options {
     seed: u64,
 }
 
-/// What one run shows. Built here, printed only by the function passed to `execute`.
 struct RunView {
     scheduler: &'static str,
     seed: u64,
@@ -180,7 +210,7 @@ impl Options {
 }
 
 fn usage(reason: &str) -> String {
-    format!("{reason}\nusage: cargo run -- --scheduler round-robin --seed <number>")
+    format!("{reason}\n{}", help_text())
 }
 
 #[cfg(test)]
@@ -197,6 +227,22 @@ mod tests {
     fn round_robin_requires_a_seed() {
         let result = Options::from_env(["--scheduler".to_string(), "ROUND-ROBIN".to_string()]);
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn help_is_requested_by_short_and_long_flags() {
+        assert_eq!(parse_cli(["-h".to_string()]), Ok(Cli::Help));
+        assert_eq!(parse_cli(["--help".to_string()]), Ok(Cli::Help));
+    }
+
+    #[test]
+    fn help_text_names_the_scheduler_seed_and_help_flags() {
+        let text = help_text();
+        assert!(text.contains("--scheduler"));
+        assert!(text.contains("--seed"));
+        assert!(text.contains("-h"));
+        assert!(text.contains("--help"));
+        assert!(text.contains("train_junction"));
     }
 
     #[test]
