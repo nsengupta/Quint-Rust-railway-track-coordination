@@ -2,7 +2,7 @@
 
 This repository models a four-way railway junction: a Quint specification of the coordination rules, a Rust implementation of the same transitions, a Quint Connect replay that checks the two against each other, and a Ratatui display board that draws one scheduled run.
 
-The operating rules are stated in [`Railway_junction_coordination_protocol_0.1.md`](Railway_junction_coordination_protocol_0.1.md). That protocol is the source of the layout, the occupancy rules, and the safety and fairness requirements used below. An accompanyinig blog is in [here](link).
+The operating rules are stated in [`Railway_junction_coordination_protocol_0.1.md`](Railway_junction_coordination_protocol_0.1.md). That protocol is the source of the layout, the occupancy rules, and the safety and fairness requirements used below. An accompanying blog is in [here](https://nsengupta.github.io/blog/quint-modeling-single-track-railway-junction-1/).
 
 ## Objective
 
